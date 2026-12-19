@@ -1,47 +1,202 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import MapView from './components/MapView.jsx'
 import ChargerCard from './components/ChargerCard.jsx'
 import ChargerDetail from './components/ChargerDetail.jsx'
 import AddCharger from './components/AddCharger.jsx'
-import { chargers as sample, filters } from './data/chargers.js'
-import { loadMine, saveMine } from './data/store.js'
+import BookingSheet from './components/BookingSheet.jsx'
+import BookingsView from './components/BookingsView.jsx'
+import HostView from './components/HostView.jsx'
+import AuthScreen from './components/AuthScreen.jsx'
+import SetupScreen from './components/SetupScreen.jsx'
+import ProfileView from './components/ProfileView.jsx'
+import ChargingView from './components/ChargingView.jsx'
+import ReviewSheet from './components/ReviewSheet.jsx'
+import TripPlanner from './components/TripPlanner.jsx'
+import TripResults from './components/TripResults.jsx'
+import Splash from './components/Splash.jsx'
+import { filters } from './data/filters.js'
+import { supabase } from './lib/supabase.js'
+import * as api from './lib/api.js'
+import { estimate, slotDate } from './lib/time.js'
+import { ratingFor } from './lib/rating.js'
+import { chargersAlong } from './lib/route.js'
 
 export default function App() {
-  const [mine, setMine] = useState(loadMine)
+  return supabase ? <Main /> : <div className="app"><SetupScreen /><Splash /></div>
+}
+
+function Main() {
+  const [session, setSession] = useState(null)
+  const [ready, setReady] = useState(false)
+  const [profile, setProfile] = useState(null)
+  const [profileError, setProfileError] = useState('')
+  const [tries, setTries] = useState(0)
+  const [rows, setRows] = useState({ chargers: [], priv: [], bookings: [], reviews: [] })
+  const [slots, setSlots] = useState([])
+  const [view, setView] = useState('map')
   const [filter, setFilter] = useState('all')
   const [selectedId, setSelectedId] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [adding, setAdding] = useState(false)
+  const [booking, setBooking] = useState(false)
+  const [chargingId, setChargingId] = useState(null)
+  const [rateId, setRateId] = useState(null)
   const [locate, setLocate] = useState(0)
   const [toast, setToast] = useState('')
+  const [planner, setPlanner] = useState(false)
+  const [trip, setTrip] = useState(null)
+  const [tripKm, setTripKm] = useState(5)
+  const [carOnly, setCarOnly] = useState(true)
 
-  const say = useCallback((m) => { setToast(m); setTimeout(() => setToast(''), 2500) }, [])
-  const all = [...sample, ...mine]
+  const say = useCallback((m) => { setToast(m); setTimeout(() => setToast(''), 3000) }, [])
+  const userId = session ? session.user.id : null
+
+  // ---- login session
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true) })
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  // ---- load data
+  const refresh = useCallback(async () => {
+    try {
+      const [chargers, priv, bookings, reviews] = await Promise.all([api.listChargers(), api.listPrivate(), api.listBookings(), api.listReviews()])
+      setRows({ chargers, priv, bookings, reviews })
+    } catch (e) { say(api.friendly(e)) }
+  }, [say])
+
+  useEffect(() => {
+    if (!userId) { setProfile(null); setRows({ chargers: [], priv: [], bookings: [], reviews: [] }); return undefined }
+    setProfileError('')
+    ;(async () => {
+      try {
+        let p
+        try { p = await api.getProfile(userId) } catch (e) {
+          if (e.code !== 'PGRST116') throw e // no profile row yet: create it
+          await api.createProfile(userId, (session.user.user_metadata && session.user.user_metadata.full_name) || '')
+          p = await api.getProfile(userId)
+        }
+        setProfile(p)
+      } catch (e) { setProfileError(api.friendly(e)) }
+    })()
+    refresh()
+    const t = setInterval(refresh, 20000) // hosts see new requests without reloading
+    return () => clearInterval(t)
+  }, [userId, refresh, say, tries]) // eslint-disable-line
+  useEffect(() => { if (userId) refresh() }, [view]) // eslint-disable-line
+
+  // ---- shapes for the screens
+  const privById = Object.fromEntries(rows.priv.map((p) => [p.charger_id, p]))
+  const reviews = rows.reviews.map(api.toReview)
+  const reviewed = new Set(rows.reviews.map((r) => r.booking_id))
+  const chargers = rows.chargers.map((r) => api.toCharger(r, userId, privById[r.id]))
+  const all = chargers.map((c) => ({ ...c, ...ratingFor(c, reviews) }))
+  const mine = chargers.filter((c) => c.mine)
+  const bookings = rows.bookings.map((r) => api.toBooking(r, userId, reviewed))
   const visible = all.filter(filters.find((f) => f.id === filter).test)
   const selected = visible.find((c) => c.id === selectedId)
   const detail = all.find((c) => c.id === detailId)
+  const charging = bookings.find((b) => b.id === chargingId)
+  const rating = bookings.find((b) => b.id === rateId)
+  const user = profile && { name: profile.full_name, email: session.user.email, car: { model: profile.car_model, connector: profile.car_connector, batteryKwh: Number(profile.car_battery_kwh) } }
 
-  const update = (list) => { setMine(list); saveMine(list) }
-  const add = (c) => { update([...mine, c]); setFilter('all'); setAdding(false); setSelectedId(c.id); say('Charger saved. It is on the map now.') }
-  const remove = (id) => { update(mine.filter((c) => c.id !== id)); setDetailId(null); setSelectedId(null); say('Charger removed.') }
+  const carConn = user && user.car && user.car.connector
+  const tripList = trip ? chargersAlong(all.filter((c) => !carOnly || !carConn || c.connectors.includes(carConn)), trip.points, tripKm) : []
+  const mapChargers = trip ? tripList.map((t) => t.charger) : visible
 
-  return (
-    <div className="app">
-      <MapView chargers={visible} selectedId={selectedId} onSelect={setSelectedId} locateSignal={locate} onLocateError={say} />
+  // ---- actions
+  const act = async (fn, ok) => {
+    try { await fn(); if (ok) say(ok); await refresh(); return true } catch (e) { say(api.friendly(e)); return false }
+  }
+  const login = async (email, password) => {
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    return error ? { error: api.friendly(error) } : {}
+  }
+  const signup = async (name, email, password) => {
+    const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name } } })
+    if (error) return { error: api.friendly(error) }
+    return data.session ? {} : { info: 'Account created. Check your email to confirm it, then log in.' }
+  }
+  const logout = async () => { await supabase.auth.signOut(); setView('map'); setSelectedId(null) }
+  const saveProfile = async (u) => {
+    try { await api.saveProfile(userId, u); setProfile(await api.getProfile(userId)); return null } catch (e) { return api.friendly(e) }
+  }
+  const add = (p) => act(async () => {
+    const r = await api.addCharger(userId, p)
+    setFilter('all'); setAdding(false); setView('map'); setSelectedId(r.id)
+    say(r.photoFailed ? 'Charger saved, but the photos could not be uploaded.' : 'Charger saved. It is on the map now.')
+  })
+  const remove = (id) => act(async () => { await api.deleteCharger(id, (chargers.find((c) => c.id === id) || {}).photos); setDetailId(null); setSelectedId(null) }, 'Charger removed.')
+  const openBooking = async () => { setSlots((await api.bookedSlots(detail.id)).map(api.toSlot(detail.id))); setBooking(true) }
+  const request = ({ day, startH, hours }) => act(async () => {
+    const start = slotDate(day, startH)
+    const e = estimate(detail, hours)
+    await api.createBooking({ charger_id: detail.id, driver_id: userId, start_at: start.toISOString(), end_at: new Date(start.getTime() + hours * 36e5).toISOString(), est_kwh: e.kwh, est_cost: e.cost })
+    setBooking(false); setDetailId(null); setView('bookings')
+  }, 'Request sent to the host.')
+  const decide = (id, status) => act(() => api.setBookingStatus(id, status), status === 'accepted' ? 'Booking accepted.' : 'Booking declined.')
+  const cancel = (id) => act(() => api.setBookingStatus(id, 'cancelled'), 'Booking cancelled.')
+  const stopCharging = (r) => act(async () => { const id = chargingId; await api.finishBooking(id, r); setChargingId(null); setRateId(id) })
+  const submitReview = ({ stars, text }) => act(async () => {
+    await api.addReview({ booking_id: rating.id, charger_id: rating.chargerId, author_id: userId, stars, comment: text })
+    setRateId(null)
+  }, 'Thanks for your review.')
+
+  const body = !ready ? null : !session ? <AuthScreen onLogin={login} onSignup={signup} /> : !user ? (
+    <div className="auth">
+      {profileError ? (
+        <>
+          <h1>Could not load your profile</h1>
+          <div className="err">{profileError}</div>
+          <div className="notice">If this keeps happening, run supabase/update_2.sql in the Supabase SQL Editor, then try again.</div>
+          <button className="btn" onClick={() => setTries((n) => n + 1)}>Try again</button>
+          <button className="ghost full" onClick={logout}>Log out</button>
+        </>
+      ) : <div className="muted">Loading your profile...</div>}
+    </div>
+  ) : (
+    <>
+      <MapView chargers={mapChargers} selectedId={selectedId} onSelect={(id) => (trip ? setDetailId(id) : setSelectedId((cur) => (cur === id ? null : id)))} onMapClick={() => setSelectedId(null)} locateSignal={locate} onLocateError={say} route={trip ? trip.points : null} />
       <div className="top">
-        <div className="search">ChargeShare LK · {visible.length} chargers</div>
-        <div className="chips">
+        <div className="search"><span>{trip ? `Route · ${tripList.length} chargers` : `ChargeShare LK · ${visible.length} chargers`}</span><button className="tripbtn" onClick={() => setPlanner(true)}>{trip ? 'Change' : 'Plan trip'}</button></div>
+        {!trip && <div className="chips">
           {filters.map((f) => (
             <button key={f.id} className={'chip' + (filter === f.id ? ' on' : '')} onClick={() => { setFilter(f.id); setSelectedId(null) }}>{f.label}</button>
           ))}
-        </div>
+        </div>}
       </div>
-      <button className="locate" onClick={() => setLocate((n) => n + 1)}>My location</button>
-      {!selected && <button className="addfab" onClick={() => setAdding(true)}>+ Add my charger</button>}
-      {selected && <ChargerCard charger={selected} onDetails={() => setDetailId(selected.id)} />}
-      {detail && <ChargerDetail charger={detail} onBack={() => setDetailId(null)} onRequest={() => say('Booking requests are coming in Phase 5.')} onRemove={() => remove(detail.id)} />}
+      {!trip && <button className="locate" onClick={() => setLocate((n) => n + 1)}>My location</button>}
+      {!selected && !trip && <button className="addfab" onClick={() => setAdding(true)}>+ Add my charger</button>}
+      {selected && !trip && <ChargerCard charger={selected} onDetails={() => setDetailId(selected.id)} onClose={() => setSelectedId(null)} />}
+
+      {trip && view === 'map' && <TripResults trip={trip} list={tripList} radius={tripKm} onRadius={setTripKm} carOnly={carOnly} carConnector={carConn} onCarOnly={setCarOnly} onOpen={setDetailId} onClear={() => setTrip(null)} />}
+      {view === 'bookings' && <BookingsView bookings={bookings} chargers={all} onCancel={cancel} onStart={setChargingId} onRate={setRateId} />}
+      {view === 'host' && <HostView myChargers={mine} bookings={bookings} onDecide={decide} onRemove={remove} onAdd={() => setAdding(true)} />}
+      {view === 'profile' && <ProfileView user={user} stats={{ bookings: bookings.filter((b) => b.driver === 'You').length, chargers: mine.length, reviews: reviews.filter((r) => r.who === user.name).length }} onSave={saveProfile} onLogout={logout} />}
+
+      <nav className="nav">
+        {[['map', 'Explore', 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zm0-8.5a3 3 0 1 1 0-6 3 3 0 0 1 0 6z'], ['bookings', 'Bookings', 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'], ['host', 'Host', 'M13 2 4 14h6l-1 8 9-12h-6z'], ['profile', 'Profile', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0']].map(([id, label, d]) => (
+          <button key={id} className={view === id ? 'on' : ''} onClick={() => setView(id)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>{label}
+          </button>
+        ))}
+      </nav>
+
+      {detail && <ChargerDetail charger={detail} reviewList={reviews.filter((r) => r.chargerId === detail.id)} onBack={() => setDetailId(null)} onRequest={() => (detail.kind === 'home' ? openBooking() : say('Public chargers are pay-at-the-charger. Directions are coming later.'))} onRemove={() => remove(detail.id)} />}
+      {booking && detail && <BookingSheet charger={detail} bookings={slots} onSubmit={request} onClose={() => setBooking(false)} />}
+      {planner && <TripPlanner onClose={() => setPlanner(false)} onRoute={(t) => { setTrip(t); setPlanner(false); setView('map'); setSelectedId(null) }} onClear={trip ? () => { setTrip(null); setPlanner(false) } : null} />}
       {adding && <AddCharger onSave={add} onCancel={() => setAdding(false)} />}
+      {charging && <ChargingView charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
+      {rating && <ReviewSheet booking={rating} onSubmit={submitReview} onClose={() => setRateId(null)} />}
+    </>
+  )
+
+  return (
+    <div className={'app' + (selected && !trip ? ' hascard' : '')}>
+      {body}
       {toast && <div className="toast">{toast}</div>}
+      <Splash />
     </div>
   )
 }

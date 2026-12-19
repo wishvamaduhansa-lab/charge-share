@@ -1,10 +1,14 @@
-export default function ChargerCard({ charger: c, onDetails }) {
+export default function ChargerCard({ charger: c, onDetails, onClose }) {
   return (
     <div className="card">
+      {onClose && <button className="x" aria-label="Close" onClick={onClose}>&times;</button>}
       <div className="row">
-        <div>
-          <div className="title">{c.name}</div>
-          <div className="muted">{c.kind === 'home' ? 'Home charger' : 'Public charger'} · {c.area}</div>
+        <div className="who">
+          {c.photos && c.photos[0] && <img className="thumb" src={c.photos[0]} alt="" />}
+          <div>
+            <div className="title">{c.name}</div>
+            <div className="muted">{c.kind === 'home' ? 'Home charger' : 'Public charger'} · {c.area}{c.district ? ', ' + c.district : ''}</div>
+          </div>
         </div>
         <div className="price">Rs {c.price}<span>/kWh</span></div>
       </div>

@@ -2,15 +2,19 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-export default function MapView({ chargers, selectedId, onSelect, locateSignal, onLocateError }) {
-  const el = useRef(null), map = useRef(null), layer = useRef(null), me = useRef(null)
+export default function MapView({ chargers, selectedId, onSelect, onMapClick, locateSignal, onLocateError, route }) {
+  const el = useRef(null), map = useRef(null), layer = useRef(null), me = useRef(null), routeLayer = useRef(null), clickRef = useRef(onMapClick)
+
+  clickRef.current = onMapClick // always the latest handler
 
   useEffect(() => {
     map.current = L.map(el.current, { zoomControl: false }).setView([7.8731, 80.7718], 8)
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '© OpenStreetMap contributors',
     }).addTo(map.current)
     layer.current = L.layerGroup().addTo(map.current)
+    routeLayer.current = L.layerGroup().addTo(map.current)
+    map.current.on('click', () => clickRef.current && clickRef.current()) // tap on empty map
     return () => map.current.remove()
   }, [])
 
@@ -19,12 +23,21 @@ export default function MapView({ chargers, selectedId, onSelect, locateSignal, 
     chargers.forEach((c) => {
       const icon = L.divIcon({
         className: '',
-        html: `<div class="pin ${c.kind} ${c.id === selectedId ? 'sel' : ''}">Rs ${c.price}</div>`,
+        html: `<div class="pin ${c.kind} ${c.id === selectedId ? 'sel' : ''}"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>${c.price}</div>`,
         iconSize: [64, 28], iconAnchor: [32, 14],
       })
       L.marker([c.lat, c.lng], { icon }).on('click', () => onSelect(c.id)).addTo(layer.current)
     })
   }, [chargers, selectedId, onSelect])
+
+  useEffect(() => {
+    routeLayer.current.clearLayers()
+    if (!route || route.length < 2) return
+    const line = L.polyline(route, { color: '#0A5C4B', weight: 6, opacity: 0.9 }).addTo(routeLayer.current)
+    L.circleMarker(route[0], { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }).addTo(routeLayer.current)
+    L.circleMarker(route[route.length - 1], { radius: 9, color: '#fff', weight: 3, fillColor: '#B42318', fillOpacity: 1 }).addTo(routeLayer.current)
+    map.current.fitBounds(line.getBounds(), { paddingTopLeft: [30, 130], paddingBottomRight: [30, 340] })
+  }, [route])
 
   useEffect(() => {
     const c = chargers.find((x) => x.id === selectedId)
