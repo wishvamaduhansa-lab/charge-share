@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import NotifySettings from './NotifySettings.jsx'
 
 const CONNECTORS = ['Type 2', 'CCS2', 'CHAdeMO']
 
-export default function ProfileView({ user, stats, onSave, onLogout }) {
+export default function ProfileView({ user, stats, onSave, onLogout, onMessage }) {
   const [f, setF] = useState({ name: user.name, model: user.car.model, connector: user.car.connector, batteryKwh: String(user.car.batteryKwh) })
   const [saved, setSaved] = useState(false)
   const [err, setErr] = useState('')
@@ -24,6 +25,8 @@ export default function ProfileView({ user, stats, onSave, onLogout }) {
           <div><b>{stats.chargers}</b><small>My chargers</small></div>
           <div><b>{stats.reviews}</b><small>Reviews</small></div>
         </div>
+        <h2>Notifications</h2>
+        <NotifySettings onMessage={onMessage} />
         <h2>About you</h2>
         <label className="lab" htmlFor="pn">Name</label><input id="pn" className="inp" value={f.name} onChange={(e) => set('name', e.target.value)} />
         <h2>My car</h2>

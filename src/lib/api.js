@@ -43,7 +43,7 @@ export async function deleteCharger(id, photoUrls = []) {
   const paths = photoUrls.map((u) => u.split('/charger-photos/')[1]).filter(Boolean)
   if (paths.length) await supabase.storage.from('charger-photos').remove(paths) // best effort
 }
-export const createBooking = async (b) => must(await supabase.from('bookings').insert(b))
+export const createBooking = async (b) => must(await supabase.from('bookings').insert(b).select('id').single()).id
 export const setBookingStatus = async (id, status) => must(await supabase.from('bookings').update({ status }).eq('id', id))
 export const finishBooking = async (id, r) => must(await supabase.from('bookings').update({ status: 'completed', actual_kwh: r.kwh, actual_cost: r.cost, actual_minutes: r.minutes }).eq('id', id))
 export const addReview = async (r) => must(await supabase.from('reviews').insert(r))

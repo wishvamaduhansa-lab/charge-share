@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import MapView from './components/MapView.jsx'
 import ChargerCard from './components/ChargerCard.jsx'
 import ChargerDetail from './components/ChargerDetail.jsx'
@@ -13,6 +13,8 @@ import ChargingView from './components/ChargingView.jsx'
 import ReviewSheet from './components/ReviewSheet.jsx'
 import TripPlanner from './components/TripPlanner.jsx'
 import TripResults from './components/TripResults.jsx'
+import NotifyPrompt from './components/NotifyPrompt.jsx'
+import * as push from './lib/push.js'
 import Splash from './components/Splash.jsx'
 import { filters } from './data/filters.js'
 import { supabase } from './lib/supabase.js'
@@ -33,7 +35,8 @@ function Main() {
   const [tries, setTries] = useState(0)
   const [rows, setRows] = useState({ chargers: [], priv: [], bookings: [], reviews: [] })
   const [slots, setSlots] = useState([])
-  const [view, setView] = useState('map')
+  const [view, setView] = useState(() => { const t = new URLSearchParams(window.location.search).get('tab'); return t === 'bookings' || t === 'host' ? t : 'map' })
+  const seen = useRef(null)
   const [filter, setFilter] = useState('all')
   const [selectedId, setSelectedId] = useState(null)
   const [detailId, setDetailId] = useState(null)
@@ -68,6 +71,7 @@ function Main() {
 
   useEffect(() => {
     if (!userId) { setProfile(null); setRows({ chargers: [], priv: [], bookings: [], reviews: [] }); return undefined }
+    seen.current = null
     setProfileError('')
     ;(async () => {
       try {
@@ -85,6 +89,16 @@ function Main() {
     return () => clearInterval(t)
   }, [userId, refresh, say, tries]) // eslint-disable-line
   useEffect(() => { if (userId) refresh() }, [view]) // eslint-disable-line
+
+  // a tapped notification asks the open app to switch tab
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined
+    const h = (e) => { if (e.data && (e.data.tab === 'bookings' || e.data.tab === 'host')) setView(e.data.tab) }
+    navigator.serviceWorker.addEventListener('message', h)
+    return () => navigator.serviceWorker.removeEventListener('message', h)
+  }, [])
+  // keep this phone's notification subscription tied to whoever is signed in
+  useEffect(() => { if (userId && push.pushSupported() && push.permission() === 'granted') push.syncSubscription().catch(() => {}) }, [userId])
 
   // ---- shapes for the screens
   const privById = Object.fromEntries(rows.priv.map((p) => [p.charger_id, p]))
@@ -104,6 +118,19 @@ function Main() {
   const carConn = user && user.car && user.car.connector
   const tripList = trip ? chargersAlong(all.filter((c) => !carOnly || !carConn || c.connectors.includes(carConn)), trip.points, tripKm) : []
   const mapChargers = trip ? tripList.map((t) => t.charger) : visible
+
+  // in-app alert while the app is open (the 20 second refresh finds new activity)
+  useEffect(() => {
+    const now = Object.fromEntries(bookings.map((b) => [b.id, b.status]))
+    if (seen.current) {
+      bookings.forEach((b) => {
+        const was = seen.current[b.id]
+        if (b.chargerMine && b.driver !== 'You' && b.status === 'pending' && was === undefined) say(`New booking request from ${b.driver}`)
+        if (b.driver === 'You' && was && was !== b.status && (b.status === 'accepted' || b.status === 'declined')) say(`${b.chargerName}: your booking was ${b.status}`)
+      })
+    }
+    seen.current = now
+  }, [rows.bookings]) // eslint-disable-line
 
   // ---- actions
   const act = async (fn, ok) => {
@@ -132,11 +159,12 @@ function Main() {
   const request = ({ day, startH, hours }) => act(async () => {
     const start = slotDate(day, startH)
     const e = estimate(detail, hours)
-    await api.createBooking({ charger_id: detail.id, driver_id: userId, start_at: start.toISOString(), end_at: new Date(start.getTime() + hours * 36e5).toISOString(), est_kwh: e.kwh, est_cost: e.cost })
+    const newId = await api.createBooking({ charger_id: detail.id, driver_id: userId, start_at: start.toISOString(), end_at: new Date(start.getTime() + hours * 36e5).toISOString(), est_kwh: e.kwh, est_cost: e.cost })
+    push.notifyBooking(newId, 'requested')
     setBooking(false); setDetailId(null); setView('bookings')
   }, 'Request sent to the host.')
-  const decide = (id, status) => act(() => api.setBookingStatus(id, status), status === 'accepted' ? 'Booking accepted.' : 'Booking declined.')
-  const cancel = (id) => act(() => api.setBookingStatus(id, 'cancelled'), 'Booking cancelled.')
+  const decide = (id, status) => act(async () => { await api.setBookingStatus(id, status); push.notifyBooking(id, status) }, status === 'accepted' ? 'Booking accepted.' : 'Booking declined.')
+  const cancel = (id) => act(async () => { await api.setBookingStatus(id, 'cancelled'); push.notifyBooking(id, 'cancelled') }, 'Booking cancelled.')
   const stopCharging = (r) => act(async () => { const id = chargingId; await api.finishBooking(id, r); setChargingId(null); setRateId(id) })
   const submitReview = ({ stars, text }) => act(async () => {
     await api.addReview({ booking_id: rating.id, charger_id: rating.chargerId, author_id: userId, stars, comment: text })
@@ -173,7 +201,7 @@ function Main() {
       {trip && view === 'map' && <TripResults trip={trip} list={tripList} radius={tripKm} onRadius={setTripKm} carOnly={carOnly} carConnector={carConn} onCarOnly={setCarOnly} onOpen={setDetailId} onClear={() => setTrip(null)} />}
       {view === 'bookings' && <BookingsView bookings={bookings} chargers={all} onCancel={cancel} onStart={setChargingId} onRate={setRateId} />}
       {view === 'host' && <HostView myChargers={mine} bookings={bookings} onDecide={decide} onRemove={remove} onAdd={() => setAdding(true)} />}
-      {view === 'profile' && <ProfileView user={user} stats={{ bookings: bookings.filter((b) => b.driver === 'You').length, chargers: mine.length, reviews: reviews.filter((r) => r.who === user.name).length }} onSave={saveProfile} onLogout={logout} />}
+      {view === 'profile' && <ProfileView user={user} stats={{ bookings: bookings.filter((b) => b.driver === 'You').length, chargers: mine.length, reviews: reviews.filter((r) => r.who === user.name).length }} onSave={saveProfile} onLogout={logout} onMessage={say} />}
 
       <nav className="nav">
         {[['map', 'Explore', 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zm0-8.5a3 3 0 1 1 0-6 3 3 0 0 1 0 6z'], ['bookings', 'Bookings', 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'], ['host', 'Host', 'M13 2 4 14h6l-1 8 9-12h-6z'], ['profile', 'Profile', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0']].map(([id, label, d]) => (
@@ -188,6 +216,7 @@ function Main() {
       {planner && <TripPlanner onClose={() => setPlanner(false)} onRoute={(t) => { setTrip(t); setPlanner(false); setView('map'); setSelectedId(null) }} onClear={trip ? () => { setTrip(null); setPlanner(false) } : null} />}
       {adding && <AddCharger onSave={add} onCancel={() => setAdding(false)} />}
       {charging && <ChargingView charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
+      <NotifyPrompt onMessage={say} />
       {rating && <ReviewSheet booking={rating} onSubmit={submitReview} onClose={() => setRateId(null)} />}
     </>
   )
