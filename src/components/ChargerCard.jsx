@@ -1,3 +1,5 @@
+import { fmtTime } from '../lib/busy.js'
+
 export default function ChargerCard({ charger: c, onDetails, onClose }) {
   return (
     <div className="card">
@@ -16,6 +18,7 @@ export default function ChargerCard({ charger: c, onDetails, onClose }) {
         {c.connectors.map((t) => <span key={t} className="tag">{t}</span>)}
         <span className="tag">{c.powerKw} kW</span>
         <span className="tag amber">{c.rating ? `${c.rating} (${c.reviews})` : 'New'}</span>
+        {c.kind === 'home' && <span className={'tag ' + (c.busy ? 'busyt' : 'freet')}>{c.busy ? `Booked until ${fmtTime(c.busyUntil)}` : 'Available now'}</span>}
       </div>
       <button className="btn" onClick={onDetails}>View details</button>
     </div>

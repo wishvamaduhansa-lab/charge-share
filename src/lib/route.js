@@ -30,3 +30,6 @@ export function chargersAlong(chargers, points, maxKm) {
     .filter((r) => r.offKm <= maxKm)
     .sort((a, b) => a.alongKm - b.alongKm)
 }
+
+// 450 m, 1.2 km, 14 km
+export const fmtKm = (km) => (km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} m` : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`)

@@ -14,6 +14,7 @@ import ReviewSheet from './components/ReviewSheet.jsx'
 import TripPlanner from './components/TripPlanner.jsx'
 import TripResults from './components/TripResults.jsx'
 import NotifyPrompt from './components/NotifyPrompt.jsx'
+import NearbyList from './components/NearbyList.jsx'
 import * as push from './lib/push.js'
 import Splash from './components/Splash.jsx'
 import { filters } from './data/filters.js'
@@ -21,7 +22,17 @@ import { supabase } from './lib/supabase.js'
 import * as api from './lib/api.js'
 import { estimate, slotDate } from './lib/time.js'
 import { ratingFor } from './lib/rating.js'
-import { chargersAlong } from './lib/route.js'
+import { busyInfo } from './lib/busy.js'
+import { chargersAlong, haversine } from './lib/route.js'
+import { getMyLocation } from './lib/geo.js'
+import { districts } from './data/districts.js'
+
+// Where the map should open: the person plus the 3 nearest chargers (or every charger if we do not know where they are).
+function focusFor(l, list) {
+  if (!l) return list.length ? { points: list.map((c) => [c.lat, c.lng]), maxZoom: 12, n: Date.now() } : null
+  const near = list.map((c) => ({ c, km: haversine([l.lat, l.lng], [c.lat, c.lng]) })).sort((a, b) => a.km - b.km).slice(0, 3).map(({ c }) => [c.lat, c.lng])
+  return { points: [[l.lat, l.lng], ...near], maxZoom: l.gps ? 16 : 13, n: Date.now() }
+}
 
 export default function App() {
   return supabase ? <Main /> : <div className="app"><SetupScreen /><Splash /></div>
@@ -33,7 +44,8 @@ function Main() {
   const [profile, setProfile] = useState(null)
   const [profileError, setProfileError] = useState('')
   const [tries, setTries] = useState(0)
-  const [rows, setRows] = useState({ chargers: [], priv: [], bookings: [], reviews: [] })
+  const [rows, setRows] = useState({ chargers: [], priv: [], bookings: [], reviews: [], busy: [] })
+  const [now, setNow] = useState(() => Date.now())
   const [slots, setSlots] = useState([])
   const [view, setView] = useState(() => { const t = new URLSearchParams(window.location.search).get('tab'); return t === 'bookings' || t === 'host' ? t : 'map' })
   const seen = useRef(null)
@@ -50,6 +62,11 @@ function Main() {
   const [trip, setTrip] = useState(null)
   const [tripKm, setTripKm] = useState(5)
   const [carOnly, setCarOnly] = useState(true)
+  const [mode, setMode] = useState('list') // after login the first screen is the Near you list
+  const [loc, setLoc] = useState(null)
+  const [focus, setFocus] = useState(null)
+  const [locError, setLocError] = useState('')
+  const [locBusy, setLocBusy] = useState(false)
 
   const say = useCallback((m) => { setToast(m); setTimeout(() => setToast(''), 3000) }, [])
   const userId = session ? session.user.id : null
@@ -64,13 +81,13 @@ function Main() {
   // ---- load data
   const refresh = useCallback(async () => {
     try {
-      const [chargers, priv, bookings, reviews] = await Promise.all([api.listChargers(), api.listPrivate(), api.listBookings(), api.listReviews()])
-      setRows({ chargers, priv, bookings, reviews })
+      const [chargers, priv, bookings, reviews, busy] = await Promise.all([api.listChargers(), api.listPrivate(), api.listBookings(), api.listReviews(), api.listBusy()])
+      setRows({ chargers, priv, bookings, reviews, busy })
     } catch (e) { say(api.friendly(e)) }
   }, [say])
 
   useEffect(() => {
-    if (!userId) { setProfile(null); setRows({ chargers: [], priv: [], bookings: [], reviews: [] }); return undefined }
+    if (!userId) { setProfile(null); setRows({ chargers: [], priv: [], bookings: [], reviews: [], busy: [] }); return undefined }
     seen.current = null
     setProfileError('')
     ;(async () => {
@@ -85,8 +102,11 @@ function Main() {
       } catch (e) { setProfileError(api.friendly(e)) }
     })()
     refresh()
-    const t = setInterval(refresh, 20000) // hosts see new requests without reloading
-    return () => clearInterval(t)
+    const t = setInterval(refresh, 15000) // new requests and booked / free changes appear without reloading
+    const tick = setInterval(() => setNow(Date.now()), 30000) // a booking that has run out turns free by itself
+    const onShow = () => { if (!document.hidden) refresh() }
+    document.addEventListener('visibilitychange', onShow)
+    return () => { clearInterval(t); clearInterval(tick); document.removeEventListener('visibilitychange', onShow) }
   }, [userId, refresh, say, tries]) // eslint-disable-line
   useEffect(() => { if (userId) refresh() }, [view]) // eslint-disable-line
 
@@ -105,7 +125,7 @@ function Main() {
   const reviews = rows.reviews.map(api.toReview)
   const reviewed = new Set(rows.reviews.map((r) => r.booking_id))
   const chargers = rows.chargers.map((r) => api.toCharger(r, userId, privById[r.id]))
-  const all = chargers.map((c) => ({ ...c, ...ratingFor(c, reviews) }))
+  const all = chargers.map((c) => ({ ...c, ...ratingFor(c, reviews), ...busyInfo(c, rows.busy, now) }))
   const mine = chargers.filter((c) => c.mine)
   const bookings = rows.bookings.map((r) => api.toBooking(r, userId, reviewed))
   const visible = all.filter(filters.find((f) => f.id === filter).test)
@@ -132,6 +152,18 @@ function Main() {
     seen.current = now
   }, [rows.bookings]) // eslint-disable-line
 
+  // ---- where is the person? (for the Near you list)
+  const findMe = useCallback(async () => {
+    setLocBusy(true); setLocError('')
+    try { const p = await getMyLocation(); setLoc({ lat: p.lat, lng: p.lng, label: 'you', gps: true }) } catch { setLocError('Could not get your location. Allow location access, or choose a district below.') }
+    setLocBusy(false)
+  }, [])
+  useEffect(() => { if (userId) findMe() }, [userId, findMe])
+  const pickDistrict = (name) => { const d = districts.find((x) => x.name === name); if (d) { setLoc({ lat: d.lat, lng: d.lng, label: d.name, gps: false }); setLocError('') } }
+
+  const goMap = () => { setMode('map'); const f = focusFor(loc, visible); if (f) setFocus(f) }
+  useEffect(() => { if (loc && mode === 'map' && !trip && view === 'map') setFocus(focusFor(loc, visible)) }, [loc]) // eslint-disable-line
+
   // ---- actions
   const act = async (fn, ok) => {
     try { await fn(); if (ok) say(ok); await refresh(); return true } catch (e) { say(api.friendly(e)); return false }
@@ -151,7 +183,7 @@ function Main() {
   }
   const add = (p) => act(async () => {
     const r = await api.addCharger(userId, p)
-    setFilter('all'); setAdding(false); setView('map'); setSelectedId(r.id)
+    setFilter('all'); setAdding(false); setView('map'); setMode('map'); setSelectedId(r.id)
     say(r.photoFailed ? 'Charger saved, but the photos could not be uploaded.' : 'Charger saved. It is on the map now.')
   })
   const remove = (id) => act(async () => { await api.deleteCharger(id, (chargers.find((c) => c.id === id) || {}).photos); setDetailId(null); setSelectedId(null) }, 'Charger removed.')
@@ -165,6 +197,10 @@ function Main() {
   }, 'Request sent to the host.')
   const decide = (id, status) => act(async () => { await api.setBookingStatus(id, status); push.notifyBooking(id, status) }, status === 'accepted' ? 'Booking accepted.' : 'Booking declined.')
   const cancel = (id) => act(async () => { await api.setBookingStatus(id, 'cancelled'); push.notifyBooking(id, 'cancelled') }, 'Booking cancelled.')
+  const startCharging = async (id) => {
+    setChargingId(id)
+    try { await api.markStarted(id); refresh() } catch { /* the booked / free status is an extra; charging still works */ }
+  }
   const stopCharging = (r) => act(async () => { const id = chargingId; await api.finishBooking(id, r); setChargingId(null); setRateId(id) })
   const submitReview = ({ stars, text }) => act(async () => {
     await api.addReview({ booking_id: rating.id, charger_id: rating.chargerId, author_id: userId, stars, comment: text })
@@ -185,9 +221,9 @@ function Main() {
     </div>
   ) : (
     <>
-      <MapView chargers={mapChargers} selectedId={selectedId} onSelect={(id) => (trip ? setDetailId(id) : setSelectedId((cur) => (cur === id ? null : id)))} onMapClick={() => setSelectedId(null)} locateSignal={locate} onLocateError={say} route={trip ? trip.points : null} />
+      <MapView chargers={mapChargers} selectedId={selectedId} onSelect={(id) => (trip ? setDetailId(id) : setSelectedId((cur) => (cur === id ? null : id)))} onMapClick={() => setSelectedId(null)} locateSignal={locate} onLocateError={say} route={trip ? trip.points : null} focus={focus} userLoc={loc} />
       <div className="top">
-        <div className="search"><span>{trip ? `Route · ${tripList.length} chargers` : `ChargeShare LK · ${visible.length} chargers`}</span><button className="tripbtn" onClick={() => setPlanner(true)}>{trip ? 'Change' : 'Plan trip'}</button></div>
+        <div className="search"><span>{trip ? `Route · ${tripList.length} chargers` : `ChargeShare LK · ${visible.length} chargers`}</span><span className="btns"><button className="tripbtn alt" onClick={() => { setTrip(null); setMode('list') }}>List</button><button className="tripbtn" onClick={() => setPlanner(true)}>{trip ? 'Change' : 'Plan trip'}</button></span></div>
         {!trip && <div className="chips">
           {filters.map((f) => (
             <button key={f.id} className={'chip' + (filter === f.id ? ' on' : '')} onClick={() => { setFilter(f.id); setSelectedId(null) }}>{f.label}</button>
@@ -198,8 +234,9 @@ function Main() {
       {!selected && !trip && <button className="addfab" onClick={() => setAdding(true)}>+ Add my charger</button>}
       {selected && !trip && <ChargerCard charger={selected} onDetails={() => setDetailId(selected.id)} onClose={() => setSelectedId(null)} />}
 
+      {view === 'map' && mode === 'list' && !trip && <NearbyList chargers={visible} loc={loc} locError={locError} locBusy={locBusy} onUseMyLocation={findMe} onPickDistrict={pickDistrict} onOpen={setDetailId} onMap={goMap} onPlan={() => setPlanner(true)} onAdd={() => setAdding(true)} filters={filters} filter={filter} onFilter={setFilter} />}
       {trip && view === 'map' && <TripResults trip={trip} list={tripList} radius={tripKm} onRadius={setTripKm} carOnly={carOnly} carConnector={carConn} onCarOnly={setCarOnly} onOpen={setDetailId} onClear={() => setTrip(null)} />}
-      {view === 'bookings' && <BookingsView bookings={bookings} chargers={all} onCancel={cancel} onStart={setChargingId} onRate={setRateId} />}
+      {view === 'bookings' && <BookingsView bookings={bookings} chargers={all} onCancel={cancel} onStart={startCharging} onRate={setRateId} />}
       {view === 'host' && <HostView myChargers={mine} bookings={bookings} onDecide={decide} onRemove={remove} onAdd={() => setAdding(true)} />}
       {view === 'profile' && <ProfileView user={user} stats={{ bookings: bookings.filter((b) => b.driver === 'You').length, chargers: mine.length, reviews: reviews.filter((r) => r.who === user.name).length }} onSave={saveProfile} onLogout={logout} onMessage={say} />}
 
@@ -213,7 +250,7 @@ function Main() {
 
       {detail && <ChargerDetail charger={detail} reviewList={reviews.filter((r) => r.chargerId === detail.id)} onBack={() => setDetailId(null)} onRequest={() => (detail.kind === 'home' ? openBooking() : say('Public chargers are pay-at-the-charger. Directions are coming later.'))} onRemove={() => remove(detail.id)} />}
       {booking && detail && <BookingSheet charger={detail} bookings={slots} onSubmit={request} onClose={() => setBooking(false)} />}
-      {planner && <TripPlanner onClose={() => setPlanner(false)} onRoute={(t) => { setTrip(t); setPlanner(false); setView('map'); setSelectedId(null) }} onClear={trip ? () => { setTrip(null); setPlanner(false) } : null} />}
+      {planner && <TripPlanner onClose={() => setPlanner(false)} onRoute={(t) => { setTrip(t); setPlanner(false); setView('map'); setMode('map'); setSelectedId(null) }} onClear={trip ? () => { setTrip(null); setPlanner(false) } : null} />}
       {adding && <AddCharger onSave={add} onCancel={() => setAdding(false)} />}
       {charging && <ChargingView charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
       <NotifyPrompt onMessage={say} />

@@ -1,3 +1,5 @@
+import { fmtTime } from '../lib/busy.js'
+
 const hm = (m) => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')} min`
 
 export default function TripResults({ trip, list, radius, onRadius, carOnly, carConnector, onCarOnly, onOpen, onClear }) {
@@ -20,7 +22,7 @@ export default function TripResults({ trip, list, radius, onRadius, carOnly, car
       {list.map(({ charger: c, offKm, alongKm }) => (
         <button className="stop" key={c.id} onClick={() => onOpen(c.id)}>
           <span className="km">{Math.round(alongKm)} km</span>
-          <span className="stopname"><b>{c.name}</b><small>{c.kind === 'home' ? 'Home' : 'Public'} · {c.connectors.join(', ')} · {c.powerKw} kW · {offKm < 0.1 ? 'on the route' : offKm.toFixed(1) + ' km off route'}</small></span>
+          <span className="stopname"><b>{c.name}</b><small>{c.kind === 'home' ? 'Home' : 'Public'} · {c.connectors.join(', ')} · {c.powerKw} kW · {offKm < 0.1 ? 'on the route' : offKm.toFixed(1) + ' km off route'}{c.kind === 'home' && c.busy ? ` · booked until ${fmtTime(c.busyUntil)}` : ''}</small></span>
           <span className="stopprice">Rs {c.price}</span>
         </button>
       ))}

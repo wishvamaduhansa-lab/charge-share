@@ -9,6 +9,10 @@ export const createProfile = async (id, name) => must(await supabase.from('profi
 export const listChargers = async () => must(await supabase.from('chargers').select('*, host:profiles(full_name)').order('created_at'))
 export const listPrivate = async () => must(await supabase.from('charger_private').select('*'))
 export const listBookings = async () => must(await supabase.from('bookings').select('*, charger:chargers(name, area, host_id), driver:profiles(full_name, car_model)').order('created_at', { ascending: false }))
+export async function listBusy() {
+  const { data, error } = await supabase.rpc('charger_busy')
+  return error ? [] : data // if update_6.sql has not been run yet, just show no status
+}
 export const listReviews = async () => must(await supabase.from('reviews').select('*, author:profiles(full_name)').order('created_at'))
 export async function bookedSlots(chargerId) {
   const { data, error } = await supabase.rpc('booked_slots', { p_charger: chargerId })
@@ -46,6 +50,7 @@ export async function deleteCharger(id, photoUrls = []) {
 export const createBooking = async (b) => must(await supabase.from('bookings').insert(b).select('id').single()).id
 export const setBookingStatus = async (id, status) => must(await supabase.from('bookings').update({ status }).eq('id', id))
 export const finishBooking = async (id, r) => must(await supabase.from('bookings').update({ status: 'completed', actual_kwh: r.kwh, actual_cost: r.cost, actual_minutes: r.minutes }).eq('id', id))
+export const markStarted = async (id) => must(await supabase.from('bookings').update({ charging_started_at: new Date().toISOString() }).eq('id', id))
 export const addReview = async (r) => must(await supabase.from('reviews').insert(r))
 
 // ---- database rows -> the shapes the screens use

@@ -9,7 +9,11 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(d.title || 'ChargeShare LK', {
     body: d.body || '',
     icon: '/icons/icon-192.png',
-    tag: d.tag,
+    badge: '/icons/badge-96.png', // the small white icon in the phone's status bar
+    tag: d.tag, // one stack per booking
+    renotify: !!d.tag, // buzz again if the same booking gets a new update
+    vibrate: [200, 100, 200],
+    timestamp: Date.now(),
     data: { tab: d.tab || 'bookings' },
   }))
 })
