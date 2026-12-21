@@ -50,3 +50,40 @@ export async function isSubscribed() {
 export function notifyBooking(bookingId, event) {
   supabase.functions.invoke('notify', { body: { booking_id: bookingId, event } }).catch(() => {})
 }
+
+// ---- checks for Profile > Check notifications
+export async function diagnose() {
+  const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null
+  const sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null
+  return {
+    keySet: !!KEY,
+    browser: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+    permission: permission(),
+    installed: isStandalone(),
+    worker: !!(reg && reg.active),
+    subscribed: !!sub,
+  }
+}
+
+// Shows a notification straight from this phone, without the server. Tests the phone's own settings (pop-up and sound).
+export async function localTest() {
+  const reg = await navigator.serviceWorker.ready
+  await reg.showNotification('Test notification', { body: 'If you can see and hear this, your phone allows alerts from this app.', icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', tag: 'local-test', renotify: true, vibrate: [200, 100, 200], data: { tab: 'bookings' } })
+}
+
+// Asks the server to send a real push to this person's phones, and explains what went wrong if it did not work.
+export async function serverTest() {
+  const { data, error } = await supabase.functions.invoke('notify', { body: { event: 'test' } })
+  if (error) {
+    const status = error.context && error.context.status
+    if (status === 404) return { ok: false, text: 'The notification sender is not deployed yet. Run: npx supabase functions deploy notify --no-verify-jwt' }
+    let detail = error.message
+    try { const j = await error.context.json(); if (j && j.error) detail = j.error } catch { /* keep the generic message */ }
+    return { ok: false, text: `The server said: ${detail}` }
+  }
+  if (data.vapidPublicKey && KEY && data.vapidPublicKey !== KEY) return { ok: false, text: `The keys do not match. The app uses ${KEY.slice(0, 8)}... but the server uses ${data.vapidPublicKey.slice(0, 8)}.... Put the same public key in Vercel (VITE_VAPID_PUBLIC_KEY) and in the Supabase secrets, then redeploy.` }
+  if (!data.devices) return { ok: false, text: 'The server has no saved phone for your account. Turn notifications off and on again in Profile.' }
+  if (data.failed && data.failed.length) { const f = data.failed[0]; return { ok: false, text: `The phone's push service refused it (code ${f.status || 'unknown'}). ${f.status === 401 || f.status === 403 ? 'This usually means the public and private keys do not belong together.' : f.message}` } }
+  if (data.sent) return { ok: true, text: 'Sent. It should appear in a few seconds. If nothing shows or makes a sound, check this app\'s notification settings on the phone.' }
+  return { ok: false, text: 'Nothing was sent. Your old saved phone may have expired. Turn notifications off and on again.' }
+}

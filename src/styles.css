@@ -160,3 +160,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .status{margin-top:14px;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:3px}
 .status small{font-size:13px;line-height:1.4}
 .status.free{background:#D6F2E6;color:#0A5C4B}.status.busy{background:#ECEFED;color:#44564F}
+
+.diagbox{margin-top:10px}
+.diag{list-style:none;margin:0;padding:0;font-size:13px}
+.diag li{padding:5px 0 5px 24px;position:relative}
+.diag li::before{position:absolute;left:0;font-weight:800}
+.diag li.ok::before{content:"\2713";color:#0A5C4B}
+.diag li.no::before{content:"\2717";color:#B42318}.diag li.no{color:#8A1C1C}
+.diag li.info::before{content:"\2022";color:var(--mut)}
+/* the map's own controls (credits) must stay below the bottom bar and screens */
+.map{z-index:0}
+/* messages appear above the bottom bar instead of covering the top of the screen */
+.toast{top:auto;bottom:76px}

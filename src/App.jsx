@@ -16,6 +16,7 @@ import TripResults from './components/TripResults.jsx'
 import NotifyPrompt from './components/NotifyPrompt.jsx'
 import NearbyList from './components/NearbyList.jsx'
 import * as push from './lib/push.js'
+import { chime } from './lib/chime.js'
 import Splash from './components/Splash.jsx'
 import { filters } from './data/filters.js'
 import { supabase } from './lib/supabase.js'
@@ -58,6 +59,8 @@ function Main() {
   const [rateId, setRateId] = useState(null)
   const [locate, setLocate] = useState(0)
   const [toast, setToast] = useState('')
+  const [toastTab, setToastTab] = useState('')
+  const toastTimer = useRef(null)
   const [planner, setPlanner] = useState(false)
   const [trip, setTrip] = useState(null)
   const [tripKm, setTripKm] = useState(5)
@@ -68,7 +71,11 @@ function Main() {
   const [locError, setLocError] = useState('')
   const [locBusy, setLocBusy] = useState(false)
 
-  const say = useCallback((m) => { setToast(m); setTimeout(() => setToast(''), 3000) }, [])
+  const say = useCallback((m, tab) => {
+    clearTimeout(toastTimer.current)
+    setToast(m); setToastTab(tab || '')
+    toastTimer.current = setTimeout(() => setToast(''), tab ? 7000 : 3000)
+  }, [])
   const userId = session ? session.user.id : null
 
   // ---- login session
@@ -145,8 +152,8 @@ function Main() {
     if (seen.current) {
       bookings.forEach((b) => {
         const was = seen.current[b.id]
-        if (b.chargerMine && b.driver !== 'You' && b.status === 'pending' && was === undefined) say(`New booking request from ${b.driver}`)
-        if (b.driver === 'You' && was && was !== b.status && (b.status === 'accepted' || b.status === 'declined')) say(`${b.chargerName}: your booking was ${b.status}`)
+        if (b.chargerMine && b.driver !== 'You' && b.status === 'pending' && was === undefined) { chime(); say(`New booking request from ${b.driver}`, 'host') }
+        if (b.driver === 'You' && was && was !== b.status && (b.status === 'accepted' || b.status === 'declined')) { chime(); say(`${b.chargerName}: your booking was ${b.status}`, 'bookings') }
       })
     }
     seen.current = now
@@ -261,7 +268,7 @@ function Main() {
   return (
     <div className={'app' + (selected && !trip ? ' hascard' : '')}>
       {body}
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className="toast" role="status" style={toastTab ? { cursor: 'pointer' } : undefined} onClick={() => { if (toastTab) setView(toastTab); setToast('') }}>{toast}</div>}
       <Splash />
     </div>
   )
