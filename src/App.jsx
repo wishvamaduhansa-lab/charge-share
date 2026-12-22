@@ -11,6 +11,7 @@ import SetupScreen from './components/SetupScreen.jsx'
 import ProfileView from './components/ProfileView.jsx'
 import ChargingView from './components/ChargingView.jsx'
 import ReviewSheet from './components/ReviewSheet.jsx'
+import BatterySheet from './components/BatterySheet.jsx'
 import TripPlanner from './components/TripPlanner.jsx'
 import TripResults from './components/TripResults.jsx'
 import NotifyPrompt from './components/NotifyPrompt.jsx'
@@ -56,6 +57,7 @@ function Main() {
   const [adding, setAdding] = useState(false)
   const [booking, setBooking] = useState(false)
   const [chargingId, setChargingId] = useState(null)
+  const [startFor, setStartFor] = useState(null)
   const [rateId, setRateId] = useState(null)
   const [locate, setLocate] = useState(0)
   const [toast, setToast] = useState('')
@@ -204,9 +206,15 @@ function Main() {
   }, 'Request sent to the host.')
   const decide = (id, status) => act(async () => { await api.setBookingStatus(id, status); push.notifyBooking(id, status) }, status === 'accepted' ? 'Booking accepted.' : 'Booking declined.')
   const cancel = (id) => act(async () => { await api.setBookingStatus(id, 'cancelled'); push.notifyBooking(id, 'cancelled') }, 'Booking cancelled.')
-  const startCharging = async (id) => {
-    setChargingId(id)
-    try { await api.markStarted(id); refresh() } catch { /* the booked / free status is an extra; charging still works */ }
+  // Start: ask for the battery level first. If it was already started (older sessions) we only add the level.
+  const startCharging = (id) => {
+    const b = bookings.find((x) => x.id === id)
+    if (b && b.startPct == null) setStartFor(id); else setChargingId(id)
+  }
+  const confirmStart = async (pct) => {
+    const b = bookings.find((x) => x.id === startFor)
+    const ok = await act(async () => { await api.markStarted(startFor, pct, !!(b && b.startedAt)) })
+    if (ok) { setChargingId(startFor); setStartFor(null) }
   }
   const stopCharging = (r) => act(async () => { const id = chargingId; await api.finishBooking(id, r); setChargingId(null); setRateId(id) })
   const submitReview = ({ stars, text }) => act(async () => {
@@ -259,7 +267,8 @@ function Main() {
       {booking && detail && <BookingSheet charger={detail} bookings={slots} onSubmit={request} onClose={() => setBooking(false)} />}
       {planner && <TripPlanner onClose={() => setPlanner(false)} onRoute={(t) => { setTrip(t); setPlanner(false); setView('map'); setMode('map'); setSelectedId(null) }} onClear={trip ? () => { setTrip(null); setPlanner(false) } : null} />}
       {adding && <AddCharger onSave={add} onCancel={() => setAdding(false)} />}
-      {charging && <ChargingView charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
+      {charging && charging.startedAt && charging.startPct != null && <ChargingView booking={charging} charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
+      {startFor && <BatterySheet title="Start charging" text="What is your car's battery level right now? Check the car's dashboard or app." min={0} confirm="Start charging" onSubmit={confirmStart} onClose={() => setStartFor(null)} />}
       <NotifyPrompt onMessage={say} />
       {rating && <ReviewSheet booking={rating} onSubmit={submitReview} onClose={() => setRateId(null)} />}
     </>

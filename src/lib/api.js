@@ -49,8 +49,8 @@ export async function deleteCharger(id, photoUrls = []) {
 }
 export const createBooking = async (b) => must(await supabase.from('bookings').insert(b).select('id').single()).id
 export const setBookingStatus = async (id, status) => must(await supabase.from('bookings').update({ status }).eq('id', id))
-export const finishBooking = async (id, r) => must(await supabase.from('bookings').update({ status: 'completed', actual_kwh: r.kwh, actual_cost: r.cost, actual_minutes: r.minutes }).eq('id', id))
-export const markStarted = async (id) => must(await supabase.from('bookings').update({ charging_started_at: new Date().toISOString() }).eq('id', id))
+export const finishBooking = async (id, r) => must(await supabase.from('bookings').update({ status: 'completed', actual_kwh: r.kwh, actual_cost: r.cost, actual_minutes: r.minutes, end_battery_pct: r.endPct }).eq('id', id))
+export const markStarted = async (id, startPct, alreadyStarted) => must(await supabase.from('bookings').update(alreadyStarted ? { start_battery_pct: startPct } : { charging_started_at: new Date().toISOString(), start_battery_pct: startPct }).eq('id', id))
 export const addReview = async (r) => must(await supabase.from('reviews').insert(r))
 
 // ---- database rows -> the shapes the screens use
@@ -73,6 +73,7 @@ export function toBooking(r, userId, reviewedIds) {
     day: dayLabel(s), date: localISO(s), startH: s.getHours() + s.getMinutes() / 60, hours: (e - s) / 36e5,
     kwh: Number(r.actual_kwh ?? r.est_kwh ?? 0), cost: Math.round(Number(r.actual_cost ?? r.est_cost ?? 0)), minutes: r.actual_minutes || 0,
     status: r.status, reviewed: reviewedIds.has(r.id),
+    startedAt: r.charging_started_at ? new Date(r.charging_started_at).getTime() : null, startPct: r.start_battery_pct, endPct: r.end_battery_pct,
   }
 }
 
@@ -89,5 +90,6 @@ export function friendly(e) {
   if (/Invalid login/i.test(m)) return 'Wrong email or password.'
   if (/already registered/i.test(m)) return 'An account with this email already exists. Please log in.'
   if (/not confirmed/i.test(m)) return 'Please confirm your email first, then log in.'
+  if (/(start|end)_battery_pct/.test(m) && /column|schema cache/i.test(m)) return 'The database needs one more update. Run supabase/update_7.sql in the Supabase SQL Editor, then try again.'
   return m
 }

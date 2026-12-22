@@ -172,3 +172,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .map{z-index:0}
 /* messages appear above the bottom bar instead of covering the top of the screen */
 .toast{top:auto;bottom:76px}
+
+.battrow{display:flex;align-items:center;gap:8px}.battrow .inp{font-size:22px;font-weight:700;text-align:center}
+.pctsign{font:800 22px 'Bricolage Grotesque',sans-serif;color:var(--g)}
+.range{width:100%;margin-top:12px;accent-color:var(--g)}
