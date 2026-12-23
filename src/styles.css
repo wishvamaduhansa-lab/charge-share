@@ -176,3 +176,5 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .battrow{display:flex;align-items:center;gap:8px}.battrow .inp{font-size:22px;font-weight:700;text-align:center}
 .pctsign{font:800 22px 'Bricolage Grotesque',sans-serif;color:var(--g)}
 .range{width:100%;margin-top:12px;accent-color:var(--g)}
+/* alert banner at the top (like a phone notification) so it never covers buttons or sheets at the bottom */
+.toast{top:calc(env(safe-area-inset-top, 0px) + 12px);bottom:auto;left:12px;right:12px}
