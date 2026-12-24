@@ -1,6 +1,7 @@
 import { stars } from '../lib/rating.js'
 import { fmtTime } from '../lib/busy.js'
 import { dayLabel } from '../lib/time.js'
+import Avatar from './Avatar.jsx'
 
 export default function ChargerDetail({ charger: c, reviewList = [], onBack, onRequest, onRemove }) {
   const isHome = c.kind === 'home'
@@ -12,7 +13,8 @@ export default function ChargerDetail({ charger: c, reviewList = [], onBack, onR
         : <div className="hero"><span>{isHome ? 'Home charger' : 'Public charger'}</span></div>}
       <div className="body">
         <h1>{c.name}</h1>
-        <div className="muted">{c.area}{c.district ? ', ' + c.district : ''} · Hosted by {c.host}</div>
+        <div className="muted">{c.area}{c.district ? ', ' + c.district : ''}</div>
+        {isHome && <div className="hostrow"><Avatar url={c.hostAvatar} name={c.host} size={44} /><span>Hosted by <b>{c.host}</b></span></div>}
         {isHome && (
           <div className={'status ' + (c.busy ? 'busy' : 'free')}>
             <b>{c.busy ? `Booked until ${fmtTime(c.busyUntil)}` : 'Available now'}</b>

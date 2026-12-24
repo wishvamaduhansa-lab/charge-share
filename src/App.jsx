@@ -142,7 +142,7 @@ function Main() {
   const detail = all.find((c) => c.id === detailId)
   const charging = bookings.find((b) => b.id === chargingId)
   const rating = bookings.find((b) => b.id === rateId)
-  const user = profile && { name: profile.full_name, email: session.user.email, car: { model: profile.car_model, connector: profile.car_connector, batteryKwh: Number(profile.car_battery_kwh) } }
+  const user = profile && { name: profile.full_name, avatar: profile.avatar_url, email: session.user.email, car: { model: profile.car_model, connector: profile.car_connector, batteryKwh: Number(profile.car_battery_kwh) } }
 
   const carConn = user && user.car && user.car.connector
   const tripList = trip ? chargersAlong(all.filter((c) => !carOnly || !carConn || c.connectors.includes(carConn)), trip.points, tripKm) : []
@@ -187,6 +187,9 @@ function Main() {
     return data.session ? {} : { info: 'Account created. Check your email to confirm it, then log in.' }
   }
   const logout = async () => { await supabase.auth.signOut(); setView('map'); setSelectedId(null) }
+  const saveAvatar = async (blob) => {
+    try { await api.saveAvatar(userId, blob); setProfile(await api.getProfile(userId)); refresh(); return null } catch (e) { return /bucket not found|not found/i.test(e.message || '') ? 'The database needs one more update. Run supabase/update_9.sql in the Supabase SQL Editor, then try again.' : api.friendly(e) }
+  }
   const saveProfile = async (u) => {
     try { await api.saveProfile(userId, u); setProfile(await api.getProfile(userId)); return null } catch (e) { return api.friendly(e) }
   }
@@ -253,7 +256,7 @@ function Main() {
       {trip && view === 'map' && <TripResults trip={trip} list={tripList} radius={tripKm} onRadius={setTripKm} carOnly={carOnly} carConnector={carConn} onCarOnly={setCarOnly} onOpen={setDetailId} onClear={() => setTrip(null)} />}
       {view === 'bookings' && <BookingsView bookings={bookings} chargers={all} onCancel={cancel} onStart={startCharging} onRate={setRateId} />}
       {view === 'host' && <HostView myChargers={mine} bookings={bookings} onDecide={decide} onRemove={remove} onAdd={() => setAdding(true)} />}
-      {view === 'profile' && <ProfileView user={user} stats={{ bookings: bookings.filter((b) => b.driver === 'You').length, chargers: mine.length, reviews: reviews.filter((r) => r.who === user.name).length }} onSave={saveProfile} onLogout={logout} onMessage={say} />}
+      {view === 'profile' && <ProfileView user={user} stats={{ bookings: bookings.filter((b) => b.driver === 'You').length, chargers: mine.length, reviews: reviews.filter((r) => r.who === user.name).length }} onSave={saveProfile} onAvatar={saveAvatar} onLogout={logout} onMessage={say} />}
 
       <nav className="nav">
         {[['map', 'Explore', 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zm0-8.5a3 3 0 1 1 0-6 3 3 0 0 1 0 6z'], ['bookings', 'Bookings', 'M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'], ['host', 'Host', 'M13 2 4 14h6l-1 8 9-12h-6z'], ['profile', 'Profile', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0']].map(([id, label, d]) => (

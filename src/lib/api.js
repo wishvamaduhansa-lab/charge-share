@@ -6,9 +6,21 @@ const must = ({ data, error }) => { if (error) throw error; return data }
 // ---- reading
 export const getProfile = async (id) => must(await supabase.from('profiles').select('*').eq('id', id).single())
 export const createProfile = async (id, name) => must(await supabase.from('profiles').insert({ id, full_name: name }))
-export const listChargers = async () => must(await supabase.from('chargers').select('*, host:profiles(full_name)').order('created_at'))
+export async function saveAvatar(userId, blob) {
+  const path = `${userId}/avatar-${Date.now()}.jpg` // a new name each time, so the new picture shows straight away
+  const up = await supabase.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg' })
+  if (up.error) throw up.error
+  const url = supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl
+  must(await supabase.from('profiles').update({ avatar_url: url }).eq('id', userId))
+  try { // tidy up older photos (best effort)
+    const { data: old } = await supabase.storage.from('avatars').list(userId)
+    const stale = (old || []).map((f) => `${userId}/${f.name}`).filter((p) => p !== path)
+    if (stale.length) await supabase.storage.from('avatars').remove(stale)
+  } catch { /* not important */ }
+}
+export const listChargers = async () => must(await supabase.from('chargers').select('*, host:profiles(full_name, avatar_url)').order('created_at'))
 export const listPrivate = async () => must(await supabase.from('charger_private').select('*'))
-export const listBookings = async () => must(await supabase.from('bookings').select('*, charger:chargers(name, area, host_id), driver:profiles(full_name, car_model)').order('created_at', { ascending: false }))
+export const listBookings = async () => must(await supabase.from('bookings').select('*, charger:chargers(name, area, host_id), driver:profiles(full_name, car_model, avatar_url)').order('created_at', { ascending: false }))
 export async function listBusy() {
   const { data, error } = await supabase.rpc('charger_busy')
   return error ? [] : data // if update_6.sql has not been run yet, just show no status
@@ -57,7 +69,7 @@ export const addReview = async (r) => must(await supabase.from('reviews').insert
 export const toCharger = (r, userId, priv) => ({
   id: r.id, kind: r.kind, name: r.name, area: r.area, district: r.district || '', photos: r.photo_urls || [], lat: r.lat, lng: r.lng, connectors: r.connectors,
   powerKw: Number(r.power_kw), price: Number(r.price_per_kwh),
-  host: r.kind === 'public' ? 'Public' : (r.host && r.host.full_name) || 'Host',
+  host: r.kind === 'public' ? 'Public' : (r.host && r.host.full_name) || 'Host', hostAvatar: (r.host && r.host.avatar_url) || null,
   mine: r.host_id === userId, rating: null, reviews: 0,
   hours: r.open_24h ? 'Open 24 hours' : `${t12(r.available_from)} - ${t12(r.available_to)}`,
   rules: r.house_rules || [],
@@ -69,7 +81,7 @@ export function toBooking(r, userId, reviewedIds) {
   return {
     id: r.id, chargerId: r.charger_id, chargerName: (r.charger && r.charger.name) || 'Charger', area: (r.charger && r.charger.area) || '',
     chargerMine: !!r.charger && r.charger.host_id === userId,
-    driver: r.driver_id === userId ? 'You' : (r.driver && r.driver.full_name) || 'Driver', car: (r.driver && r.driver.car_model) || '',
+    driver: r.driver_id === userId ? 'You' : (r.driver && r.driver.full_name) || 'Driver', car: (r.driver && r.driver.car_model) || '', driverAvatar: (r.driver && r.driver.avatar_url) || null,
     day: dayLabel(s), date: localISO(s), startH: s.getHours() + s.getMinutes() / 60, hours: (e - s) / 36e5,
     kwh: Number(r.actual_kwh ?? r.est_kwh ?? 0), cost: Math.round(Number(r.actual_cost ?? r.est_cost ?? 0)), minutes: r.actual_minutes || 0,
     status: r.status, reviewed: reviewedIds.has(r.id),

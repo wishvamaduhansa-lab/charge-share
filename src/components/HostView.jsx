@@ -1,4 +1,5 @@
 import { range } from '../lib/time.js'
+import Avatar from './Avatar.jsx'
 
 export default function HostView({ myChargers, bookings, onDecide, onRemove, onAdd }) {
   const ids = myChargers.map((c) => c.id)
@@ -21,7 +22,7 @@ export default function HostView({ myChargers, bookings, onDecide, onRemove, onA
             {mine.length === 0 && <div className="muted">No requests yet. New requests appear here within a few seconds.</div>}
             {mine.map((b) => (
               <div className="bk" key={b.id}>
-                <div className="row"><b>{b.driver}{b.car ? ' · ' + b.car : ''}</b><span className={'badge ' + b.status}>{b.status}</span></div>
+                <div className="row"><div className="who"><Avatar url={b.driverAvatar} name={b.driver} size={40} /><b>{b.driver}{b.car ? ' · ' + b.car : ''}</b></div><span className={'badge ' + b.status}>{b.status}</span></div>
                 <div className="muted">{b.chargerName} · {b.day} · {range(b)} · Rs {b.cost}</div>
                 {b.status === 'pending' && (
                   <div className="actions"><button className="btn small" onClick={() => onDecide(b.id, 'accepted')}>Accept</button><button className="ghost" onClick={() => onDecide(b.id, 'declined')}>Decline</button></div>

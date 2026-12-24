@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import NotifySettings from './NotifySettings.jsx'
+import Avatar from './Avatar.jsx'
+import AvatarPicker from './AvatarPicker.jsx'
 
 const CONNECTORS = ['Type 2', 'CCS2', 'CHAdeMO']
 
-export default function ProfileView({ user, stats, onSave, onLogout, onMessage }) {
+export default function ProfileView({ user, stats, onSave, onAvatar, onLogout, onMessage }) {
   const [f, setF] = useState({ name: user.name, model: user.car.model, connector: user.car.connector, batteryKwh: String(user.car.batteryKwh) })
   const [saved, setSaved] = useState(false)
   const [err, setErr] = useState('')
+  const [picking, setPicking] = useState(false)
   const set = (k, v) => { setF((p) => ({ ...p, [k]: v })); setSaved(false) }
   const save = async (e) => {
     e.preventDefault()
@@ -17,7 +20,10 @@ export default function ProfileView({ user, stats, onSave, onLogout, onMessage }
   return (
     <div className="view">
       <form className="body" onSubmit={save}>
-        <div className="avatar">{(user.name || '?').slice(0, 1).toUpperCase()}</div>
+        <button type="button" className="avatarbtn" onClick={() => setPicking(true)} aria-label="Change profile photo">
+          <Avatar url={user.avatar} name={user.name} size={96} />
+          <span className="cam">{user.avatar ? 'Change' : 'Add photo'}</span>
+        </button>
         <h1 className="center">{user.name}</h1>
         <div className="muted center">{user.email}</div>
         <div className="stats">
@@ -38,6 +44,7 @@ export default function ProfileView({ user, stats, onSave, onLogout, onMessage }
         <button className="btn" type="submit">{saved ? 'Saved' : 'Save profile'}</button>
         <button type="button" className="ghost full" onClick={onLogout}>Log out</button>
       </form>
+      {picking && <AvatarPicker current={user.avatar} name={user.name} onSave={onAvatar} onClose={() => setPicking(false)} />}
     </div>
   )
 }
