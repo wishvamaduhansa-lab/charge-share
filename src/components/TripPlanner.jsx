@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useBackClose } from '../lib/back.js'
 import { searchPlaces, getMyLocation, getRoute } from '../lib/geo.js'
 
 export default function TripPlanner({ onRoute, onClose, onClear }) {
+  useBackClose(true, onClose)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [choices, setChoices] = useState(null)

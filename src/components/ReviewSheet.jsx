@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useBackClose } from '../lib/back.js'
 
 export default function ReviewSheet({ booking, onSubmit, onClose }) {
+  useBackClose(true, onClose)
   const [n, setN] = useState(5)
   const [text, setText] = useState('')
   return (

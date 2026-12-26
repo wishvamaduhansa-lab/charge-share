@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useBackClose } from '../lib/back.js'
 import { startOptions, estimate, fmtH, isoDay, clash } from '../lib/time.js'
 
 export default function BookingSheet({ charger: c, bookings, onSubmit, onClose }) {
+  useBackClose(true, onClose)
   const [day, setDay] = useState('Today')
   const [hours, setHours] = useState(2)
   const opts = startOptions(c, hours, day)

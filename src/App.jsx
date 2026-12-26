@@ -18,6 +18,7 @@ import NotifyPrompt from './components/NotifyPrompt.jsx'
 import NearbyList from './components/NearbyList.jsx'
 import * as push from './lib/push.js'
 import { chime } from './lib/chime.js'
+import { useBackClose, enableRootGuard } from './lib/back.js'
 import Splash from './components/Splash.jsx'
 import { filters } from './data/filters.js'
 import { supabase } from './lib/supabase.js'
@@ -145,6 +146,16 @@ function Main() {
   const user = profile && { name: profile.full_name, avatar: profile.avatar_url, email: session.user.email, car: { model: profile.car_model, connector: profile.car_connector, batteryKwh: Number(profile.car_battery_kwh) } }
 
   const carConn = user && user.car && user.car.connector
+
+  // ---- the phone's Back button: close the top layer first
+  useBackClose(view !== 'map', () => setView('map'))
+  useBackClose(view === 'map' && mode === 'map', () => setMode('list'))
+  useBackClose(view === 'map' && mode === 'map' && !trip && !!selected, () => setSelectedId(null))
+  useBackClose(!!trip, () => setTrip(null))
+  useEffect(() => { // installed Android app: first Back on the main screen warns, the second exits
+    if (!userId || !push.isStandalone() || !/android/i.test(navigator.userAgent)) return undefined
+    return enableRootGuard(() => say('Press back again to exit'))
+  }, [userId, say])
   const tripList = trip ? chargersAlong(all.filter((c) => !carOnly || !carConn || c.connectors.includes(carConn)), trip.points, tripKm) : []
   const mapChargers = trip ? tripList.map((t) => t.charger) : visible
 
@@ -270,7 +281,7 @@ function Main() {
       {booking && detail && <BookingSheet charger={detail} bookings={slots} onSubmit={request} onClose={() => setBooking(false)} />}
       {planner && <TripPlanner onClose={() => setPlanner(false)} onRoute={(t) => { setTrip(t); setPlanner(false); setView('map'); setMode('map'); setSelectedId(null) }} onClear={trip ? () => { setTrip(null); setPlanner(false) } : null} />}
       {adding && <AddCharger onSave={add} onCancel={() => setAdding(false)} />}
-      {charging && charging.startedAt && charging.startPct != null && <ChargingView booking={charging} charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
+      {charging && charging.startedAt && charging.startPct != null && <ChargingView booking={charging} onClose={() => setChargingId(null)} charger={all.find((c) => c.id === charging.chargerId) || { name: charging.chargerName, area: charging.area, connectors: ['Type 2'], powerKw: 7.4, price: 95 }} user={user} onStop={stopCharging} />}
       {startFor && <BatterySheet title="Start charging" text="What is your car's battery level right now? Check the car's dashboard or app." min={0} confirm="Start charging" onSubmit={confirmStart} onClose={() => setStartFor(null)} />}
       <NotifyPrompt onMessage={say} />
       {rating && <ReviewSheet booking={rating} onSubmit={submitReview} onClose={() => setRateId(null)} />}

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import BatterySheet from './BatterySheet.jsx'
+import { useBackClose } from '../lib/back.js'
 
 const R = 70, C = 2 * Math.PI * R
 const clock = (s) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 // Time is real: it counts from the moment the driver tapped Start, even if the app was closed in between.
-export default function ChargingView({ booking, charger: c, user, onStop }) {
+export default function ChargingView({ booking, charger: c, user, onStop, onClose }) {
+  useBackClose(true, onClose) // Back leaves this screen; the session keeps running and the booking shows Open charging screen
   const battery = Number(user.car && user.car.batteryKwh) || 40
   const start = booking.startPct
   const [now, setNow] = useState(() => Date.now())

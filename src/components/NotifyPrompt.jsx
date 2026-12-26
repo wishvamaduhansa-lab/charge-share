@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { pushSupported, isStandalone, permission, enablePush } from '../lib/push.js'
+import { useBackClose } from '../lib/back.js'
 
 const KEY = 'chargeshare-push-asked'
 
@@ -7,9 +8,10 @@ const KEY = 'chargeshare-push-asked'
 export default function NotifyPrompt({ onMessage }) {
   const [hidden, setHidden] = useState(() => { try { return Number(localStorage.getItem(KEY)) > Date.now() } catch { return false } })
   const [busy, setBusy] = useState(false)
-  if (hidden || !pushSupported() || !isStandalone() || permission() !== 'default') return null
-
+  const show = !(hidden || !pushSupported() || !isStandalone() || permission() !== 'default')
   const later = () => { try { localStorage.setItem(KEY, String(Date.now() + 3 * 864e5)) } catch { /* ignore */ } setHidden(true) }
+  useBackClose(show, later)
+  if (!show) return null
   const turnOn = async () => {
     setBusy(true)
     try { await enablePush(); onMessage('Notifications are on.') } catch (e) { onMessage(e.message) }

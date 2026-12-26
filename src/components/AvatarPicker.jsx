@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { checkFace } from '../lib/face.js'
+import { useBackClose } from '../lib/back.js'
 
 const MESSAGES = {
   none: 'We could not find a face in that photo. Please use a clear selfie or a photo of your face in good light.',
@@ -8,6 +9,7 @@ const MESSAGES = {
 }
 
 export default function AvatarPicker({ current, name, onSave, onClose }) {
+  useBackClose(true, onClose)
   const [state, setState] = useState('idle') // idle | checking | preview | saving
   const [err, setErr] = useState('')
   const [pick, setPick] = useState(null) // { blob, url }

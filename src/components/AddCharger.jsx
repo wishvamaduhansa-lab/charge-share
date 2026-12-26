@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { districts } from '../data/districts.js'
 import { compress } from '../lib/image.js'
+import { useBackClose } from '../lib/back.js'
 
 const CONNECTORS = ['Type 2', 'CCS2', 'CHAdeMO']
 const MAX_PHOTOS = 3
 
 export default function AddCharger({ onSave, onCancel }) {
+  useBackClose(true, onCancel)
   const [f, setF] = useState({ name: '', district: 'Colombo', town: '', connectors: ['Type 2'], powerKw: '7.4', price: '95', from: '08:00', to: '18:00', rules: '', exact: '', access: '' })
   const [photos, setPhotos] = useState([])
   const [gps, setGps] = useState(null)

@@ -2,9 +2,11 @@ import { stars } from '../lib/rating.js'
 import { fmtTime } from '../lib/busy.js'
 import { dayLabel } from '../lib/time.js'
 import Avatar from './Avatar.jsx'
+import { useBackClose } from '../lib/back.js'
 
 export default function ChargerDetail({ charger: c, reviewList = [], onBack, onRequest, onRemove }) {
   const isHome = c.kind === 'home'
+  useBackClose(true, onBack)
   return (
     <div className="detail">
       <button className="back" onClick={onBack}>&larr; Back to map</button>

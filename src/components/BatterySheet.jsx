@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useBackClose } from '../lib/back.js'
 
 // Asks the driver for the car's battery level (shown when charging starts and when it stops).
 export default function BatterySheet({ title, text, initial = '', min = 0, confirm, onSubmit, onClose, busy }) {
+  useBackClose(!!onClose, onClose)
   const [v, setV] = useState(initial === '' ? '' : String(initial))
   const [err, setErr] = useState('')
   const n = Number(v)
